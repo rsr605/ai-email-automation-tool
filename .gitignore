@@ -46,3 +46,9 @@ ENV/
 
 # ---- Transient tool output ----
 .playwright-mcp/
+
+# ---- Recovery artifacts / backups ----
+frontend_old/
+backend/app/ai_old/
+.git_broken_*/
+.drytis/

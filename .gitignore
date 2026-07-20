@@ -1,0 +1,48 @@
+# ---- Secrets / environment ----
+.env
+.env.*
+!.env.example
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+
+# ---- Databases ----
+*.db
+*.sqlite
+*.sqlite3
+
+# ---- Node / Vite / React ----
+node_modules/
+node_modules.corrupt/
+.vite/
+
+# ---- Build output ----
+dist/
+build/
+
+# ---- Virtualenvs ----
+.venv/
+venv/
+env/
+ENV/
+
+# ---- Editor / OS ----
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# ---- Transient tool output ----
+.playwright-mcp/

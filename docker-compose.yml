@@ -1,0 +1,51 @@
+# ===================================================================
+# AI Email Automation Tool — Docker Compose
+# ===================================================================
+# One-command full-stack setup:
+#   docker compose up --build
+#
+# Frontend is built inside the Dockerfile and served as static files
+# by the FastAPI backend, so there's only one web container.
+# MySQL is provisioned automatically.
+# ===================================================================
+
+services:
+  # ---- Database ----
+  db:
+    image: mysql:8
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ai_email_automation
+      MYSQL_USER: email_app
+      MYSQL_PASSWORD: email_app_password
+      MYSQL_ROOT_PASSWORD: root_password
+    ports:
+      - "3306:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---- Backend + Frontend ----
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: mysql+pymysql://email_app:email_app_password@db:3306/ai_email_automation
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_ENABLED: ${LLM_ENABLED:-true}
+      DEMO_SEED_ON_START: "true"
+      CORS_ORIGINS: "*"
+    ports:
+      - "8000:8000"
+
+volumes:
+  db_data:

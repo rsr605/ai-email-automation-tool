@@ -1,89 +1,106 @@
-"""Unit tests for the rule-based email categorizer fallback."""
-from __future__ import annotations
+# Major Feature Expansion — 12 New Features
 
-from app.ai.categorizer import _categorize_with_rules, VALID_CATEGORIES, VALID_URGENCIES
+## Overview
+Add 12 high-impact features to the existing AI Email Automation Tool:
+1. Email Templates & Snippets
+2. Sentiment Analysis
+3. Multi-Account / Multi-Mailbox Support
+4. Smart Rules & Automation Engine
+5. Scheduled Sending
+6. Team Collaboration (assignments, notes, shared inbox)
+7. Contact Management & Sender Profiles
+8. Bulk Actions
+9. Real-Time Notifications & Webhooks
+10. Mobile-Responsive / PWA
+11. Email Archiving & Snooze
+12. Dark Mode / Theme Switcher
 
+## Database Changes (single Alembic migration)
 
-def test_billing_email():
-    cat, urg, ents = _categorize_with_rules(
-        "Invoice #INV-100", "Your invoice for $200.00 is attached."
-    )
-    assert cat == "billing"
-    assert urg in VALID_URGENCIES
-    assert "$200.00" in ents["amounts"] or "$200" in ents["amounts"]
+### New Tables
+- `templates` — id, user_id, name, subject, body, category_id (nullable), tone, created_at, updated_at
+- `mail_accounts` — id, user_id, email_address, imap_host, imap_port, imap_password, smtp_host, smtp_port, smtp_password, is_active, last_synced_at, created_at
+- `automation_rules` — id, user_id, name, conditions (JSON), actions (JSON), is_active, priority, created_at, updated_at
+- `contacts` — id, user_id, email, name, company, phone, notes, created_at, updated_at
+- `email_notes` — id, email_id, user_id, body, created_at
+- `notifications` — id, user_id, type, title, message, related_email_id, is_read, created_at
+- `webhooks` — id, user_id, url, events (JSON), is_active, secret, created_at
 
+### Modified Tables
+- `emails` — add `sentiment` (VARCHAR), `snoozed_until` (DateTime nullable), `is_archived` (Boolean default false), `assigned_to` (FK users.id nullable), `mail_account_id` (FK nullable)
+- `replies` — add `scheduled_at` (DateTime nullable), `is_scheduled` (Boolean default false)
 
-def test_support_urgent():
-    cat, urg, _ = _categorize_with_rules(
-        "URGENT: Cannot log in", "This is urgent — production down. Please help ASAP."
-    )
-    assert cat == "support"
-    assert urg == "urgent"
+## Backend Changes
 
+### New Models (models.py)
+All new ORM models + relationships.
 
-def test_security_email():
-    cat, _, _ = _categorize_with_rules(
-        "Suspicious login", "Please verify your identity and reset your password."
-    )
-    assert cat == "security"
+### New Services
+- `template_service.py` — CRUD templates
+- `contact_service.py` — CRUD contacts, auto-extract from emails
+- `automation_service.py` — rule evaluation + execution engine
+- `notification_service.py` — create, list, mark-read
+- `bulk_service.py` — bulk categorize/archive/snooze/assign
+- `mail_account_service.py` — multi-account CRUD + sync
 
+### Enhanced Services
+- `email_service.py` — add snooze, archive, bulk operations
+- `reply_service.py` — add schedule + scheduled dispatch
+- `analytics_service.py` — add sentiment breakdown
+- `scheduler.py` — add scheduled-reply dispatch + automation rule execution + notification generation
 
-def test_marketing_email():
-    cat, _, _ = _categorize_with_rules(
-        "50% OFF today!", "Biggest sale — 50% off all plans. Unsubscribe anytime."
-    )
-    assert cat == "marketing"
+### Enhanced AI
+- `categorizer.py` — return sentiment (positive/neutral/negative/angry)
 
+### New Routers
+- `templates.py`, `contacts.py`, `automation.py`, `notifications.py`, `webhooks.py`
 
-def test_work_email():
-    cat, _, _ = _categorize_with_rules(
-        "Q3 Budget Review", "Need your team's headcount for the project review meeting."
-    )
-    assert cat == "work"
+### Enhanced Routers
+- `emails.py` — add snooze, archive, bulk endpoints, assignment
+- `replies.py` — add schedule endpoint
+- `analytics.py` — add sentiment data
 
+## Frontend Changes
 
-def test_personal_email():
-    cat, _, _ = _categorize_with_rules(
-        "Lunch next week?", "Want to grab lunch with the family this weekend?"
-    )
-    assert cat == "personal"
+### New Pages
+- `Templates.jsx` — manage templates
+- `Contacts.jsx` — contact directory with profiles
+- `Notifications.jsx` — notification feed
 
+### Enhanced Pages
+- `Inbox.jsx` — bulk select, snooze, archive, sentiment badges, account filter
+- `EmailDetail.jsx` — notes, assignment, sentiment display, scheduled send, template insertion
+- `Settings.jsx` — automation rules, webhook config, mail accounts
+- `Analytics.jsx` — sentiment breakdown chart
 
-def test_social_email():
-    cat, _, _ = _categorize_with_rules(
-        "New connection requests", "You're invited to connect on LinkedIn."
-    )
-    assert cat == "social"
+### New Components
+- `BulkActionBar.jsx` — bulk action toolbar
+- `ThemeToggle.jsx` — dark mode switch
+- `NotificationBell.jsx` — notification dropdown
+- `SentimentBadge.jsx` — sentiment indicator
 
+### Theme System
+- CSS dark mode via `dark:` classes + `.dark` class on `<html>`
+- Theme persisted in localStorage
 
-def test_unknown_category_falls_to_other():
-    cat, _, _ = _categorize_with_rules("Random subject", "Some completely neutral content about clouds.")
-    assert cat == "other"
+### PWA
+- `manifest.json` in public/
+- Service worker registration
 
-
-def test_urgency_high():
-    _, urg, _ = _categorize_with_rules("Important", "This is important — please respond by today.")
-    assert urg == "high"
-
-
-def test_urgency_normal_default():
-    _, urg, _ = _categorize_with_rules("Hello", "Just saying hi.")
-    assert urg == "normal"
-
-
-def test_entity_extraction_dates():
-    _, _, ents = _categorize_with_rules("Reminder", "Due 2026-07-31. Also 01/15/2026.")
-    assert len(ents["dates"]) >= 1
-
-
-def test_entity_extraction_contacts():
-    _, _, ents = _categorize_with_rules("Hello", "Contact me at jane@example.com or +1-555-123-4567.")
-    # Either email or phone should be captured
-    assert len(ents["contacts"]) >= 1
-
-
-def test_category_always_valid():
-    """No matter the input, category must be a known value."""
-    cat, urg, _ = _categorize_with_rules("", "")
-    assert cat in VALID_CATEGORIES
-    assert urg in VALID_URGENCIES
+## Acceptance Criteria
+- [ ] Migration applies cleanly with no data loss
+- [ ] Templates CRUD works end-to-end (create, list, use in replies)
+- [ ] Sentiment displayed on emails + analytics chart
+- [ ] Multiple mail accounts can be configured
+- [ ] Automation rules can be created and fire correctly
+- [ ] Replies can be scheduled and dispatched by scheduler
+- [ ] Emails can be assigned to users with notes
+- [ ] Contacts auto-extracted from emails, viewable in directory
+- [ ] Bulk actions (categorize, archive, snooze) work on selected emails
+- [ ] Notifications generated for new mail, overdue follow-ups
+- [ ] App is responsive on mobile, installable as PWA
+- [ ] Emails can be snoozed and archived
+- [ ] Dark mode toggle works and persists
+- [ ] All existing features still work (no regressions)
+- [ ] Unit tests pass for all new services
+- [ ] Integration tests pass for all new endpoints

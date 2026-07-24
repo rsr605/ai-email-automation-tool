@@ -5,6 +5,10 @@ import { api } from "../api";
 import { UrgencyBadge, CategoryBadge, StatusBadge, AIBadge } from "../components/Badges";
 import Avatar from "../components/Avatar";
 import AISearchBar from "../components/AISearchBar";
+import SentimentBadge from "../components/SentimentBadge";
+import IntentBadge from "../components/IntentBadge";
+import PriorityBadge from "../components/PriorityBadge";
+import BulkActionBar from "../components/BulkActionBar";
 
 const PAGE_SIZE = 15;
 
@@ -23,14 +27,15 @@ export default function Inbox() {
   const [emails, setEmails] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [filters, setFilters] = useState({ category: "", urgency: "", status: "", q: "" });
+  const [filters, setFilters] = useState({ category: "", urgency: "", status: "", q: "", include_archived: false });
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [analyzing, setAnalyzing] = useState(null);
+  const [selected, setSelected] = useState(new Set());
 
   // AI search state
-  const [aiSearch, setAiSearch] = useState(null); // {items, total, parsed_filters, ai_used, query} or null
+  const [aiSearch, setAiSearch] = useState(null);
   const [searchLoading, setSearchLoading] = useState(false);
 
   useEffect(() => {
@@ -38,7 +43,6 @@ export default function Inbox() {
   }, []);
 
   useEffect(() => {
-    // Don't fetch normal inbox when AI search is active
     if (aiSearch) return;
     setLoading(true);
     setError(null);
@@ -86,14 +90,40 @@ export default function Inbox() {
     setPage(1);
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  function toggleSelect(id) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
-  // Display list depends on whether AI search is active
+  function toggleSelectAll() {
+    setSelected((prev) => {
+      if (prev.size === displayEmails.length) return new Set();
+      return new Set(displayEmails.map((e) => e.id));
+    });
+  }
+
+  async function handleBulkAction(action, value, hours) {
+    try {
+      await api.bulkAction([...selected], action, value, hours);
+      setSelected(new Set());
+      const data = await api.listEmails({ ...filters, page, size: PAGE_SIZE });
+      setEmails(data.items);
+      setTotal(data.total);
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const displayEmails = aiSearch ? aiSearch.items : emails;
   const displayTotal = aiSearch ? aiSearch.total : total;
 
   return (
-    <div className="p-8 max-w-7xl mx-auto animate-fade-in">
+    <div className="p-8 max-w-7xl mx-auto animate-fade-in pb-24">
       {/* Hero header */}
       <div className="mb-6">
         <div className="relative overflow-hidden rounded-3xl bg-brand-gradient p-6 text-white shadow-glow">
@@ -133,7 +163,7 @@ export default function Inbox() {
                   <span className="text-sm font-semibold text-slate-800">
                     {aiSearch.total} result{aiSearch.total !== 1 ? "s" : ""}
                   </span>
-                  <span className="text-xs text-slate-500">for “{aiSearch.query}”</span>
+                  <span className="text-xs text-slate-500">for "{aiSearch.query}"</span>
                   <span
                     className={`badge ${aiSearch.ai_used ? "bg-violet-50 text-violet-700" : "bg-slate-100 text-slate-500"}`}
                   >
@@ -169,10 +199,10 @@ export default function Inbox() {
         </div>
       )}
 
-      {/* Manual filters (only when AI search not active) */}
+      {/* Manual filters */}
       {!aiSearch && (
         <div className="card p-4 mb-4">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
             <input
               type="text"
               placeholder="Search subject, sender, body…"
@@ -187,9 +217,7 @@ export default function Inbox() {
             >
               <option value="">All categories</option>
               {categories.map((c) => (
-                <option key={c.id} value={c.name}>
-                  {c.label}
-                </option>
+                <option key={c.id} value={c.name}>{c.label}</option>
               ))}
             </select>
             <select
@@ -214,13 +242,35 @@ export default function Inbox() {
               <option value="responded">Responded</option>
               <option value="closed">Closed</option>
             </select>
+            <label className="flex items-center gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                checked={filters.include_archived}
+                onChange={(e) => updateFilter("include_archived", e.target.checked)}
+                className="rounded"
+              />
+              Show archived
+            </label>
           </div>
         </div>
       )}
 
-      {/* Analyze button (only when not searching) */}
+      {/* Analyze button */}
       {!aiSearch && (
-        <div className="flex justify-end mb-4">
+        <div className="flex justify-between items-center mb-4">
+          <div className="flex items-center gap-2">
+            {displayEmails.length > 0 && !aiSearch && (
+              <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={selected.size === displayEmails.length && displayEmails.length > 0}
+                  onChange={toggleSelectAll}
+                  className="rounded"
+                />
+                Select all
+              </label>
+            )}
+          </div>
           <button
             onClick={analyzeAll}
             disabled={analyzing !== null || loading}
@@ -247,25 +297,37 @@ export default function Inbox() {
       ) : (
         <div className="card divide-y divide-slate-100 overflow-hidden">
           {displayEmails.map((em, idx) => (
-            <Link
+            <div
               key={em.id}
-              to={`/emails/${em.id}`}
-              className="flex items-center gap-3 px-4 py-3 hover:bg-brand-50/40 transition-all group"
+              className={`flex items-center gap-3 px-4 py-3 hover:bg-brand-50/40 transition-all group ${selected.has(em.id) ? "bg-indigo-50/40" : ""}`}
               style={{ animationDelay: `${idx * 30}ms` }}
             >
+              {!aiSearch && (
+                <input
+                  type="checkbox"
+                  checked={selected.has(em.id)}
+                  onChange={() => toggleSelect(em.id)}
+                  className="rounded flex-shrink-0"
+                />
+              )}
               <Avatar sender={em.sender} />
-              <div className="flex-1 min-w-0">
+              <Link to={`/emails/${em.id}`} className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-semibold text-slate-900 truncate group-hover:text-brand-700 transition-colors">
                     {em.sender.replace(/<[^>]+>/g, "").trim() || em.sender}
                   </span>
                   {em.ai_used && <AIBadge used={em.ai_used} />}
+                  {em.is_archived && <span className="badge bg-slate-100 text-slate-500">📦 Archived</span>}
+                  {em.snoozed_until && <span className="badge bg-blue-50 text-blue-600">⏰ Snoozed</span>}
                 </div>
                 <div className="text-sm text-slate-600 truncate mt-0.5">
                   {em.subject || "(no subject)"}
                 </div>
-              </div>
+              </Link>
               <div className="flex items-center gap-1.5 flex-shrink-0 flex-wrap justify-end">
+                {em.sentiment && <SentimentBadge sentiment={em.sentiment} />}
+                {em.intent && em.intent !== "other" && <IntentBadge intent={em.intent} />}
+                {em.priority_score != null && <PriorityBadge score={em.priority_score} />}
                 {em.category && <CategoryBadge category={em.category} />}
                 <UrgencyBadge urgency={em.urgency} />
                 <StatusBadge status={em.status} />
@@ -273,12 +335,12 @@ export default function Inbox() {
                   {timeAgo(em.received_at)}
                 </span>
               </div>
-            </Link>
+            </div>
           ))}
         </div>
       )}
 
-      {/* Pagination (normal inbox only) */}
+      {/* Pagination */}
       {!aiSearch && totalPages > 1 && (
         <div className="flex items-center justify-center gap-2 mt-4">
           <button
@@ -300,6 +362,14 @@ export default function Inbox() {
           </button>
         </div>
       )}
+
+      {/* Bulk Action Bar */}
+      <BulkActionBar
+        selectedIds={[...selected]}
+        onClear={() => setSelected(new Set())}
+        onAction={handleBulkAction}
+        categories={categories}
+      />
     </div>
   );
 }

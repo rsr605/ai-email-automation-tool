@@ -189,7 +189,7 @@ DEMO_EMAILS = [
 ]
 
 
-def seed_demo_inbox(db: Session) -> int:
+def seed_demo_inbox(db: Session, user_id: int | None = None) -> int:
     """
     Seed demo emails if not already present. Idempotent — uses message_id to dedupe.
     Returns the number of new emails inserted.
@@ -211,6 +211,7 @@ def seed_demo_inbox(db: Session) -> int:
             received_at=now - timedelta(hours=demo.get("received_at_offset_hours", 0)),
             status="pending",
             urgency="normal",
+            user_id=user_id,
         )
         db.add(email)
         inserted += 1

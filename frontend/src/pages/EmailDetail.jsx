@@ -1,323 +1,450 @@
 import { useEffect, useState } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
-import { ArrowLeft, RefreshCw, Send, Sparkles, Clock, Tag, Calendar, User, AtSign } from "lucide-react";
+import { useParams, Link } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 import { api } from "../api";
 import { UrgencyBadge, CategoryBadge, StatusBadge, AIBadge } from "../components/Badges";
+import SentimentBadge from "../components/SentimentBadge";
+import IntentBadge from "../components/IntentBadge";
 import Avatar from "../components/Avatar";
+import AISummaryPanel from "../components/AISummaryPanel";
+import ThreadView from "../components/ThreadView";
+import ReadReceiptBadge from "../components/ReadReceiptBadge";
+import UndoSendToast from "../components/UndoSendToast";
+import PriorityBadge from "../components/PriorityBadge";
+import EmailCoachPanel from "../components/EmailCoachPanel";
 
 function formatDate(d) {
-  return new Date(d).toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
+  if (!d) return "—";
+  return new Date(d).toLocaleString();
 }
 
 export default function EmailDetail() {
   const { id } = useParams();
-  const navigate = useNavigate();
   const [email, setEmail] = useState(null);
   const [replies, setReplies] = useState([]);
+  const [notes, setNotes] = useState([]);
+  const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [analyzing, setAnalyzing] = useState(false);
-  const [sendingId, setSendingId] = useState(null);
   const [editingReply, setEditingReply] = useState(null);
   const [editText, setEditText] = useState("");
+  const [noteText, setNoteText] = useState("");
+  const [scheduleAt, setScheduleAt] = useState("");
+  const [undoToast, setUndoToast] = useState(null);
 
-  function load() {
+  useEffect(() => {
+    fetchData();
+  }, [id]);
+
+  const fetchData = async () => {
     setLoading(true);
-    Promise.all([api.getEmail(id), api.listReplies(id)])
-      .then(([em, reps]) => {
-        setEmail(em);
-        setReplies(reps);
-      })
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  }
+    try {
+      const [em, reps, nts, tpls] = await Promise.all([
+        api.getEmail(id),
+        api.listReplies(id),
+        api.listNotes(id),
+        api.listTemplates().catch(() => []),
+      ]);
+      setEmail(em);
+      setReplies(reps);
+      setNotes(nts);
+      setTemplates(tpls);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  useEffect(load, [id]);
-
-  function analyze() {
+  async function handleAnalyze() {
     setAnalyzing(true);
+    try {
+      await api.analyzeEmail(id);
+      fetchData();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
+  async function handleGhostwrite() {
+    if (!email) return;
     setError(null);
-    api
-      .analyzeEmail(id)
-      .then(load)
-      .catch((e) => setError(e.message))
-      .finally(() => setAnalyzing(false));
+    try {
+      await api.ghostwrite(email.id);
+      fetchData();
+    } catch (e) {
+      setError(e.message || "Ghostwrite failed");
+    }
   }
 
-  function startEdit(reply) {
-    setEditingReply(reply.id);
-    setEditText(reply.body);
+  async function handleSend(reply) {
+    try {
+      const body = editingReply === reply.id ? editText : undefined;
+      await api.sendReply(reply.id, body);
+      setEditingReply(null);
+      // Show undo toast for 10 seconds
+      setUndoToast({ replyId: reply.id, subject: email?.subject });
+      fetchData();
+    } catch (e) {
+      setError(e.message);
+    }
   }
 
-  function sendReply(replyId) {
-    setSendingId(replyId);
-    api
-      .sendReply(replyId)
-      .then(load)
-      .catch((e) => setError(e.message))
-      .finally(() => setSendingId(null));
+  async function handleUndoSend() {
+    if (!undoToast) return;
+    try {
+      await api.undoSend(undoToast.replyId);
+      setUndoToast(null);
+      fetchData();
+    } catch (e) {
+      setError(e.message);
+    }
   }
 
-  if (loading) {
-    return (
-      <div className="p-8 max-w-5xl mx-auto space-y-4">
-        <div className="h-5 w-24 skeleton rounded" />
-        <div className="card p-6 space-y-3">
-          <div className="h-6 w-2/3 skeleton rounded" />
-          <div className="h-4 w-1/3 skeleton rounded" />
-          <div className="h-32 skeleton rounded-xl mt-4" />
-        </div>
-      </div>
-    );
+  async function handleSchedule(reply) {
+    if (!scheduleAt) {
+      alert("Pick a date/time first");
+      return;
+    }
+    try {
+      const body = editingReply === reply.id ? editText : undefined;
+      await api.scheduleReply(reply.id, new Date(scheduleAt).toISOString(), body);
+      setEditingReply(null);
+      setScheduleAt("");
+      fetchData();
+    } catch (e) {
+      setError(e.message);
+    }
   }
-  if (error && !email) {
-    return (
-      <div className="p-8 max-w-5xl mx-auto">
-        <div className="bg-red-50 border border-red-200 text-red-700 p-3 rounded-xl text-sm mb-4">
-          {error}
-        </div>
-        <Link to="/" className="text-brand-600 hover:underline text-sm font-medium">
-          ← Back to inbox
-        </Link>
-      </div>
-    );
-  }
-  if (!email) return null;
 
-  const entities = email.entities || {};
-  const hasEntities =
-    entities.dates?.length > 0 ||
-    entities.amounts?.length > 0 ||
-    entities.contacts?.length > 0 ||
-    entities.summary;
+  async function handleSnooze(hours) {
+    try {
+      await api.snoozeEmail(id, hours);
+      fetchData();
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
+  async function handleArchive() {
+    try {
+      await api.archiveEmail(id);
+      fetchData();
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
+  async function handleAddNote() {
+    if (!noteText.trim()) return;
+    try {
+      await api.addNote(id, noteText);
+      setNoteText("");
+      fetchData();
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
+  async function handleDeleteNote(noteId) {
+    try {
+      await api.deleteNote(id, noteId);
+      fetchData();
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
+  function applyTemplate(tpl) {
+    setEditingReply("new");
+    setEditText(tpl.body);
+  }
+
+  if (loading) return <div className="p-8 text-center text-slate-400">Loading…</div>;
+  if (error) return <div className="p-8 text-center text-red-500">{error}</div>;
+  if (!email) return <div className="p-8 text-center text-slate-400">Email not found</div>;
 
   return (
-    <div className="p-8 max-w-5xl mx-auto animate-fade-in">
-      <button
-        onClick={() => navigate(-1)}
-        className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700 mb-4 font-medium transition-colors"
-      >
+    <div className="p-8 max-w-6xl mx-auto">
+      <Link to="/" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700 mb-4">
         <ArrowLeft size={16} /> Back to inbox
-      </button>
+      </Link>
 
-      {/* Email card */}
-      <div className="card p-6 mb-6">
-        {/* Header */}
-        <div className="flex items-start gap-4 mb-5">
+      {error && <div className="bg-red-50 border border-red-200 text-red-700 p-3 rounded-xl text-sm mb-4">{error}</div>}
+
+      {/* Email header */}
+      <div className="card p-6 mb-4">
+        <div className="flex items-start gap-4">
           <Avatar sender={email.sender} size="lg" />
           <div className="flex-1 min-w-0">
-            <h1 className="text-xl font-bold text-slate-900 mb-2 break-words leading-snug">
-              {email.subject || "(no subject)"}
-            </h1>
-            <div className="space-y-1 text-sm">
-              <div className="flex items-center gap-1.5 text-slate-600">
-                <AtSign size={13} className="text-slate-400" />
-                <span className="font-medium">{email.sender}</span>
-              </div>
-              {email.recipient && (
-                <div className="flex items-center gap-1.5 text-slate-600">
-                  <User size={13} className="text-slate-400" />
-                  {email.recipient}
-                </div>
-              )}
-              <div className="flex items-center gap-1.5 text-slate-500">
-                <Calendar size={13} className="text-slate-400" />
-                {formatDate(email.received_at)}
-              </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-xl font-bold text-slate-900">{email.subject || "(no subject)"}</h1>
+              {email.ai_used && <AIBadge used={email.ai_used} />}
             </div>
-          </div>
-          <div className="flex flex-col gap-1.5 items-end flex-shrink-0">
-            {email.category && <CategoryBadge category={email.category} />}
-            <UrgencyBadge urgency={email.urgency} />
-            <StatusBadge status={email.status} />
-            {email.ai_used && <AIBadge used={email.ai_used} />}
-          </div>
-        </div>
-
-        {/* Body */}
-        <div className="bg-slate-50 rounded-xl p-4 text-sm text-slate-800 whitespace-pre-wrap font-mono leading-relaxed border border-slate-200/60">
-          {email.body}
-        </div>
-
-        {/* Entities */}
-        {hasEntities && (
-          <div className="mt-5 rounded-xl bg-gradient-to-br from-violet-50 to-fuchsia-50 border border-violet-200/60 p-4">
-            <h3 className="text-xs font-bold text-violet-700 uppercase tracking-wide mb-2 flex items-center gap-1.5">
-              <Sparkles size={12} /> Extracted by AI
-            </h3>
-            {entities.summary && (
-              <p className="text-sm text-slate-700 italic mb-3 leading-relaxed">"{entities.summary}"</p>
-            )}
-            <div className="flex flex-wrap gap-3 text-xs">
-              {entities.dates?.length > 0 && (
-                <EntityChip icon={Calendar} label="Dates" value={entities.dates.join(", ")} />
-              )}
-              {entities.amounts?.length > 0 && (
-                <EntityChip icon={Tag} label="Amounts" value={entities.amounts.join(", ")} />
-              )}
-              {entities.contacts?.length > 0 && (
-                <EntityChip icon={User} label="Contacts" value={entities.contacts.join(", ")} />
+            <p className="text-sm text-slate-600 mt-1">
+              <strong>From:</strong> {email.sender}
+              {email.recipient && <span> · <strong>To:</strong> {email.recipient}</span>}
+            </p>
+            <p className="text-xs text-slate-400 mt-1">Received: {formatDate(email.received_at)}</p>
+            <div className="flex items-center gap-2 flex-wrap mt-3">
+              {email.category && <CategoryBadge category={email.category} />}
+              <UrgencyBadge urgency={email.urgency} />
+              <StatusBadge status={email.status} />
+              {email.sentiment && <SentimentBadge sentiment={email.sentiment} />}
+              {email.intent && email.intent !== "other" && <IntentBadge intent={email.intent} />}
+              {email.priority_score != null && <PriorityBadge score={email.priority_score} />}
+              {email.is_archived && <span className="badge bg-slate-100 text-slate-500">📦 Archived</span>}
+              {email.snoozed_until && (
+                <span className="badge bg-blue-50 text-blue-600">
+                  ⏰ Snoozed until {formatDate(email.snoozed_until)}
+                </span>
               )}
             </div>
           </div>
-        )}
+        </div>
 
-        {/* Analyze action */}
-        <div className="mt-5 flex gap-2">
+        {/* Action buttons */}
+        <div className="flex items-center gap-2 flex-wrap mt-4 pt-4 border-t border-slate-100">
           <button
-            onClick={analyze}
+            onClick={handleAnalyze}
             disabled={analyzing}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-brand-gradient rounded-xl shadow-sm hover:opacity-90 disabled:opacity-50 transition-all"
+            className="px-3 py-1.5 text-sm font-medium text-indigo-600 bg-indigo-50 rounded-lg hover:bg-indigo-100 disabled:opacity-50"
           >
-            {analyzing ? <RefreshCw size={16} className="animate-spin" /> : <Sparkles size={16} />}
             {analyzing ? "Analyzing…" : email.status === "pending" ? "Analyze with AI" : "Re-analyze"}
           </button>
-        </div>
-
-        {error && (
-          <div className="bg-red-50 border border-red-200 text-red-700 p-3 rounded-xl text-sm mt-4">
-            {error}
-          </div>
-        )}
-      </div>
-
-      {/* Replies */}
-      <div className="card p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <Sparkles size={18} className="text-violet-500" /> AI Reply Suggestions
-          </h2>
-          {replies.some((r) => r.ai_used) && (
-            <span className="badge bg-violet-50 text-violet-700">
-              <Sparkles size={11} /> AI-generated
-            </span>
+          {!email.is_archived ? (
+            <button onClick={handleArchive} className="px-3 py-1.5 text-sm font-medium text-slate-600 bg-slate-100 rounded-lg hover:bg-slate-200">
+              📦 Archive
+            </button>
+          ) : (
+            <button onClick={() => api.unarchiveEmail(id).then(fetchData)} className="px-3 py-1.5 text-sm font-medium text-slate-600 bg-slate-100 rounded-lg hover:bg-slate-200">
+              Unarchive
+            </button>
           )}
-        </div>
-
-        {replies.length === 0 ? (
-          <div className="text-center py-10">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-violet-50 flex items-center justify-center mb-3">
-              <Sparkles size={24} className="text-violet-400" />
+          <div className="relative group">
+            <button className="px-3 py-1.5 text-sm font-medium text-slate-600 bg-slate-100 rounded-lg hover:bg-slate-200">
+              ⏰ Snooze
+            </button>
+            <div className="absolute top-full mt-1 left-0 bg-white rounded-lg shadow-xl border border-slate-200 py-1 z-20 hidden group-hover:block min-w-[120px]">
+              {[1, 4, 8, 24, 72].map((h) => (
+                <button
+                  key={h}
+                  onClick={() => handleSnooze(h)}
+                  className="w-full px-4 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-50"
+                >
+                  {h < 24 ? `${h}h` : `${h / 24}d`}
+                </button>
+              ))}
             </div>
-            <p className="text-sm text-slate-600 font-medium">No reply suggestions yet</p>
-            <p className="text-xs text-slate-400 mt-1">
-              Click "Analyze with AI" above to generate suggestions.
-            </p>
           </div>
-        ) : (
-          <div className="space-y-3">
-            {replies.map((reply) => (
-              <div
-                key={reply.id}
-                className={`rounded-xl p-4 border-2 transition-all ${
-                  reply.used
-                    ? "border-emerald-200 bg-emerald-50/50"
-                    : "border-slate-200 bg-white hover:border-violet-200"
-                }`}
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2">
-                    <span className="badge bg-slate-100 text-slate-600 capitalize">{reply.tone}</span>
-                    {reply.ai_used && <AIBadge used={reply.ai_used} />}
-                    {reply.used && (
-                      <span className="badge bg-emerald-100 text-emerald-700">sent ✓</span>
-                    )}
-                  </div>
-                  {!reply.used && (
-                    <div className="flex gap-1">
-                      <button
-                        onClick={() => startEdit(reply)}
-                        className="px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => sendReply(reply.id)}
-                        disabled={sendingId === reply.id}
-                        className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold text-white bg-brand-gradient rounded-md hover:opacity-90 disabled:opacity-50 transition-all"
-                      >
-                        <Send size={12} />
-                        {sendingId === reply.id ? "Sending…" : "Send"}
-                      </button>
-                    </div>
-                  )}
-                </div>
-                {editingReply === reply.id ? (
-                  <div>
-                    <textarea
-                      value={editText}
-                      onChange={(e) => setEditText(e.target.value)}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono focus:ring-2 focus:ring-brand-400 focus:border-brand-400 outline-none transition-all"
-                      rows={Math.min(12, editText.split("\n").length + 1)}
-                    />
-                    <div className="flex gap-2 mt-2">
-                      <button
-                        onClick={() => setEditingReply(null)}
-                        className="px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
-                      >
-                        Done
-                      </button>
-                      <span className="text-xs text-slate-400 self-center">
-                        (edits stay local until you Send)
-                      </span>
-                    </div>
-                  </div>
-                ) : (
-                  <pre className="whitespace-pre-wrap text-sm text-slate-800 font-sans leading-relaxed">
-                    {reply.body}
-                  </pre>
-                )}
-                {reply.sent_at && (
-                  <div className="mt-2 text-xs text-slate-400">Sent {formatDate(reply.sent_at)}</div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
+        </div>
       </div>
 
-      {/* Follow-ups */}
-      {email.follow_ups && email.follow_ups.length > 0 && (
-        <div className="card p-6 mt-6">
-          <h2 className="text-lg font-bold text-slate-900 mb-3 flex items-center gap-2">
-            <Clock size={18} className="text-brand-500" /> Follow-ups
-          </h2>
-          <div className="space-y-2">
-            {email.follow_ups.map((fu) => (
-              <div key={fu.id} className="flex items-center justify-between text-sm">
-                <span className="text-slate-700">
-                  Due {formatDate(fu.due_at)}
-                  {fu.notes && <span className="text-slate-400 ml-2">— {fu.notes}</span>}
-                </span>
-                <span
-                  className={`badge ${
-                    fu.status === "overdue"
-                      ? "bg-red-50 text-red-700"
-                      : fu.status === "done"
-                      ? "bg-emerald-50 text-emerald-700"
-                      : "bg-blue-50 text-blue-700"
-                  }`}
-                >
-                  {fu.status}
-                </span>
-              </div>
-            ))}
-          </div>
+      {/* AI Summary + Intent Panel */}
+      {email && (
+        <div className="mb-4">
+          <AISummaryPanel email={email} onUpdate={(updated) => setEmail(updated)} />
         </div>
       )}
-    </div>
-  );
-}
 
-function EntityChip({ icon: Icon, label, value }) {
-  return (
-    <div className="flex items-center gap-1.5 bg-white/60 rounded-lg px-2 py-1">
-      <Icon size={11} className="text-violet-500" />
-      <span className="font-semibold text-slate-600">{label}:</span>
-      <span className="text-slate-700">{value}</span>
+      {/* Thread view */}
+      {email?.thread_id && (
+        <div className="mb-4">
+          <ThreadView threadId={email.thread_id} onSelectEmail={() => {}} />
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Main column */}
+        <div className="lg:col-span-2 space-y-4">
+          {/* Email body */}
+          <div className="card p-6">
+            <h2 className="text-sm font-semibold text-slate-500 mb-2">Email Body</h2>
+            <div className="text-sm text-slate-700 whitespace-pre-wrap font-mono bg-slate-50 dark:bg-slate-800 dark:text-slate-200 p-4 rounded-lg">
+              {email.body}
+            </div>
+          </div>
+
+          {/* Entities */}
+          {email.entities && Object.keys(email.entities).length > 0 && (
+            <div className="card p-6">
+              <h2 className="text-sm font-semibold text-slate-500 mb-3">Extracted Entities</h2>
+              {email.entities.summary && (
+                <p className="text-sm text-slate-700 dark:text-slate-300 mb-3 italic">"{email.entities.summary}"</p>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {email.entities.dates?.length > 0 && (
+                  <div>
+                    <p className="text-xs font-semibold text-slate-400 mb-1">📅 Dates</p>
+                    {email.entities.dates.map((d, i) => <p key={i} className="text-xs text-slate-600 dark:text-slate-300">{d}</p>)}
+                  </div>
+                )}
+                {email.entities.amounts?.length > 0 && (
+                  <div>
+                    <p className="text-xs font-semibold text-slate-400 mb-1">💰 Amounts</p>
+                    {email.entities.amounts.map((a, i) => <p key={i} className="text-xs text-slate-600 dark:text-slate-300">{a}</p>)}
+                  </div>
+                )}
+                {email.entities.contacts?.length > 0 && (
+                  <div>
+                    <p className="text-xs font-semibold text-slate-400 mb-1">👤 Contacts</p>
+                    {email.entities.contacts.map((c, i) => <p key={i} className="text-xs text-slate-600 dark:text-slate-300">{c}</p>)}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Replies */}
+          <div className="card p-6">
+            <h2 className="text-sm font-semibold text-slate-500 mb-3 flex items-center gap-2">
+              AI Reply Suggestions
+              {email && (
+                <button
+                  onClick={handleGhostwrite}
+                  className="text-xs px-2 py-1 rounded-lg bg-purple-50 text-purple-700 hover:bg-purple-100 font-medium"
+                  title="Generate reply in your writing style"
+                >
+                  ✍️ Ghostwrite
+                </button>
+              )}
+            </h2>
+            {replies.length === 0 ? (
+              <p className="text-sm text-slate-400">No replies yet. Click "Analyze with AI" to generate suggestions.</p>
+            ) : (
+              <div className="space-y-3">
+                {replies.map((r) => (
+                  <div key={r.id} className="border border-slate-200 dark:border-slate-600 rounded-lg p-3">
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="badge bg-indigo-50 text-indigo-700 capitalize">{r.tone}</span>
+                        {r.ai_used && <AIBadge used={r.ai_used} />}
+                        {r.is_scheduled && <span className="badge bg-blue-50 text-blue-600">⏰ Scheduled {formatDate(r.scheduled_at)}</span>}
+                        {r.used && <span className="badge bg-green-50 text-green-700">✓ Sent</span>}
+                        {r.used && <ReadReceiptBadge replyId={r.id} />}
+                      </div>
+                    </div>
+                    {editingReply === r.id ? (
+                      <textarea
+                        rows={5}
+                        value={editText}
+                        onChange={(e) => setEditText(e.target.value)}
+                        className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-100 focus:ring-2 focus:ring-indigo-400 outline-none font-mono"
+                      />
+                    ) : (
+                      <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">{r.body}</p>
+                    )}
+                    {!r.used && (
+                      <div className="flex items-center gap-2 flex-wrap mt-3">
+                        <button onClick={() => { setEditingReply(r.id); setEditText(r.body); }} className="text-xs text-indigo-600 hover:text-indigo-800">
+                          {editingReply === r.id ? "Done editing" : "Edit"}
+                        </button>
+                        <button onClick={() => handleSend(r)} className="text-xs text-green-600 hover:text-green-800 font-medium">
+                          Send Now
+                        </button>
+                        <EmailCoachPanel replyId={r.id} replyBody={r.body} />
+                        {editingReply === r.id && (
+                          <>
+                            <span className="text-xs text-slate-400">|</span>
+                            <input type="datetime-local" value={scheduleAt} onChange={(e) => setScheduleAt(e.target.value)}
+                              className="text-xs px-2 py-1 rounded border border-slate-200 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-100" />
+                            <button onClick={() => handleSchedule(r)} className="text-xs text-blue-600 hover:text-blue-800">
+                              Schedule Send
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Template insertion */}
+            {templates.length > 0 && (
+              <div className="mt-4 pt-3 border-t border-slate-100">
+                <p className="text-xs font-semibold text-slate-400 mb-2">📋 Insert from template:</p>
+                <div className="flex flex-wrap gap-2">
+                  {templates.map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => applyTemplate(t)}
+                      className="px-2 py-1 text-xs rounded-lg bg-slate-100 dark:bg-slate-700 dark:text-slate-300 text-slate-600 hover:bg-indigo-50 hover:text-indigo-600"
+                    >
+                      {t.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Sidebar */}
+        <div className="space-y-4">
+          {/* Notes */}
+          <div className="card p-4">
+            <h2 className="text-sm font-semibold text-slate-500 mb-3">📝 Internal Notes</h2>
+            <div className="space-y-2 mb-3">
+              {notes.length === 0 ? (
+                <p className="text-xs text-slate-400">No notes yet.</p>
+              ) : (
+                notes.map((n) => (
+                  <div key={n.id} className="bg-amber-50 dark:bg-amber-900/20 rounded-lg p-2 group">
+                    <p className="text-xs text-slate-700 dark:text-slate-200">{n.body}</p>
+                    <div className="flex items-center justify-between mt-1">
+                      <span className="text-xs text-slate-400">{new Date(n.created_at).toLocaleString()}</span>
+                      <button onClick={() => handleDeleteNote(n.id)} className="text-xs text-red-400 hover:text-red-600 opacity-0 group-hover:opacity-100">
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+            <textarea
+              rows={2}
+              value={noteText}
+              onChange={(e) => setNoteText(e.target.value)}
+              placeholder="Add a note…"
+              className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-100 focus:ring-2 focus:ring-indigo-400 outline-none"
+            />
+            <button onClick={handleAddNote} disabled={!noteText.trim()}
+              className="mt-2 w-full px-3 py-1.5 text-xs font-medium bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50">
+              Add Note
+            </button>
+          </div>
+
+          {/* Follow-ups */}
+          {email.follow_ups && email.follow_ups.length > 0 && (
+            <div className="card p-4">
+              <h2 className="text-sm font-semibold text-slate-500 mb-3">⏰ Follow-ups</h2>
+              {email.follow_ups.map((fu) => (
+                <div key={fu.id} className="text-xs text-slate-600 dark:text-slate-300 mb-2">
+                  <span className={`badge ${fu.status === "overdue" ? "bg-red-50 text-red-700" : fu.status === "done" ? "bg-green-50 text-green-700" : "bg-blue-50 text-blue-700"}`}>
+                    {fu.status}
+                  </span>
+                  <span className="ml-2">Due: {formatDate(fu.due_at)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Undo Send Toast */}
+      {undoToast && (
+        <UndoSendToast
+          replyId={undoToast.replyId}
+          subject={undoToast.subject}
+          onUndo={handleUndoSend}
+          onExpire={() => {}}
+          onClose={() => setUndoToast(null)}
+        />
+      )}
     </div>
   );
 }

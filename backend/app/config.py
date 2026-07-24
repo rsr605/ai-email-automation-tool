@@ -37,9 +37,26 @@ class Settings(BaseSettings):
     email_retention_days: int = 90
     cors_origins: str = "*"
 
+    # Auth / JWT
+    jwt_secret: str = "change-me-in-production-please"
+    jwt_algorithm: str = "HS256"
+    jwt_expire_hours: int = 24
+
+    # SMTP
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_tls: bool = True
+
     @property
     def imap_enabled(self) -> bool:
         return bool(self.imap_host and self.imap_user and self.imap_password)
+
+    @property
+    def smtp_enabled(self) -> bool:
+        return bool(self.smtp_host and self.smtp_user and self.smtp_password)
 
     @property
     def cors_origin_list(self) -> List[str]:

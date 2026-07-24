@@ -12,8 +12,10 @@ from app.models import FollowUp
 VALID_STATUSES = ("pending", "sent", "done", "overdue", "cancelled")
 
 
-def list_followups(db: Session, status: Optional[str] = None) -> list[FollowUp]:
+def list_followups(db: Session, status: Optional[str] = None, user_id: Optional[int] = None) -> list[FollowUp]:
     stmt = select(FollowUp)
+    if user_id is not None:
+        stmt = stmt.join(FollowUp.email).where(FollowUp.email.has(user_id=user_id))
     if status:
         stmt = stmt.where(FollowUp.status == status)
     else:
@@ -33,12 +35,13 @@ def update_status(db: Session, followup: FollowUp, new_status: str, notes: Optio
     return followup
 
 
-def process_overdue(db: Session) -> int:
+def process_overdue(db: Session, user_id: Optional[int] = None) -> int:
     """Mark pending follow-ups past their due_at as overdue. Returns count flipped."""
     now = datetime.utcnow()
-    pending = list(db.execute(
-        select(FollowUp).where(FollowUp.status == "pending").where(FollowUp.due_at < now)
-    ).scalars().all())
+    stmt = select(FollowUp).where(FollowUp.status == "pending").where(FollowUp.due_at < now)
+    if user_id is not None:
+        stmt = stmt.join(FollowUp.email).where(FollowUp.email.has(user_id=user_id))
+    pending = list(db.execute(stmt).scalars().all())
     flipped = 0
     for fu in pending:
         fu.status = "overdue"

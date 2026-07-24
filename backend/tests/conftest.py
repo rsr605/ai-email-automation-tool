@@ -28,6 +28,8 @@ def isolated_settings(monkeypatch, test_db_path):
     monkeypatch.setenv("OPENAI_API_KEY", "")
     monkeypatch.setenv("DEMO_SEED_ON_START", "false")
     monkeypatch.setenv("FOLLOWUP_DELAY_HOURS", "48")
+    monkeypatch.setenv("JWT_SECRET", "test-secret-key")
+    monkeypatch.setenv("JWT_EXPIRE_HOURS", "1")
 
     # Purge any previously imported app modules so they re-read the new env.
     for mod in list(sys.modules):
@@ -57,22 +59,44 @@ def fresh_db(isolated_settings):
 
 
 @pytest.fixture()
-def client(fresh_db):
-    """FastAPI TestClient wired to the test DB.
+def test_user(fresh_db):
+    """Create a test user and return (user, token)."""
+    from app.services import auth_service
 
-    We skip the production lifespan (which seeds demo emails against MySQL) by
-    constructing a fresh app instance with the test DB dependency override.
-    """
+    user = auth_service.create_user(fresh_db, "testuser@test.com", "password123", "Test User")
+    token = auth_service.create_access_token({"sub": str(user.id)})
+    return user, token
+
+
+@pytest.fixture()
+def auth_headers(test_user):
+    """Authorization headers dict for the test user."""
+    _, token = test_user
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture()
+def client(fresh_db):
+    """FastAPI TestClient wired to the test DB with auth overridden to test_user."""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
     from app.database import get_db
-    from app.routers import analytics, categories, emails, follow_ups, imap, replies, search
+    from app.dependencies import get_current_user
+    from app.routers import (
+        analytics, auth, automation, categories, contacts, emails, follow_ups,
+        imap, mail_accounts, notifications, replies, search, settings as settings_router,
+        templates, webhooks,
+    )
     from app.main import health
 
     app = FastAPI(title="test")
     app.add_api_route("/api/health", health, methods=["GET"])
-    for r in (emails, replies, follow_ups, analytics, categories, imap, search):
+    for r in (
+        analytics, auth, automation, categories, contacts, emails, follow_ups,
+        imap, mail_accounts, notifications, replies, search, settings_router,
+        templates, webhooks,
+    ):
         app.include_router(r.router)
 
     def _override_get_db():

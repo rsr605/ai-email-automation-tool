@@ -8,16 +8,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.dependencies import get_current_user
+from app.models import Email, User
 from app.config import settings
-from app.models import Email
-from app.schemas import ImapFetchResponse, ImapStatusResponse, MessageResponse
+from app.schemas import ImapFetchResponse, ImapStatusResponse
 from app.services import email_service, imap_client
 
-router = APIRouter(prefix="/api/imap", tags=["imap"])
+router = APIRouter(prefix="/api/imap", tags=["imap"], dependencies=[Depends(get_current_user)])
 
 
 @router.get("/status", response_model=ImapStatusResponse)
-def imap_status():
+def imap_status(current_user: User = Depends(get_current_user)):
     return ImapStatusResponse(
         enabled=imap_client.imap_enabled(),
         host=settings.imap_host or None,
@@ -26,7 +27,10 @@ def imap_status():
 
 
 @router.post("/fetch", response_model=ImapFetchResponse)
-def imap_fetch(db: Session = Depends(get_db)):
+def imap_fetch(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     if not imap_client.imap_enabled():
         raise HTTPException(400, "IMAP is not configured. Set IMAP_HOST, IMAP_USER, IMAP_PASSWORD in env.")
     try:
@@ -47,6 +51,7 @@ def imap_fetch(db: Session = Depends(get_db)):
             "subject": em.get("subject"),
             "body": em["body"],
             "received_at": em.get("received_at") or datetime.utcnow(),
+            "user_id": current_user.id,
         }
         email_service.create_email(db, data)
         inserted += 1

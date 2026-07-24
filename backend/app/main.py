@@ -6,16 +6,21 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.dependencies import get_current_user
 from app.bootstrap import seed_categories
 from app.config import settings
 from app.database import Base, SessionLocal, engine
-from app.routers import analytics, categories, emails, follow_ups, imap, replies, search
+from app.routers import (
+    analytics, auth, automation, categories, chat, contacts, emails, follow_ups,
+    imap, mail_accounts, notifications, replies, search, sequences, settings as settings_router,
+    snippets, templates, tracking, webhooks,
+)
 from app.scheduler import start_scheduler
-from app.services import demo_seeder, followup_service
+from app.services import auth_service, demo_seeder, followup_service
 
 logging.basicConfig(
     level=logging.INFO,
@@ -33,8 +38,10 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         seed_categories(db)
+        # Ensure demo user exists
+        demo_user = auth_service.get_or_create_demo_user(db)
         if settings.demo_seed_on_start:
-            demo_seeder.seed_demo_inbox(db)
+            demo_seeder.seed_demo_inbox(db, user_id=demo_user.id)
         # Process any follow-ups overdue at startup
         followup_service.process_overdue(db)
     finally:
@@ -67,18 +74,22 @@ def health():
 
 
 @app.post("/api/seed/demo")
-def seed_demo_route():
+def seed_demo_route(current_user=Depends(get_current_user)):
     from app.database import SessionLocal
     db = SessionLocal()
     try:
-        count = demo_seeder.seed_demo_inbox(db)
+        count = demo_seeder.seed_demo_inbox(db, user_id=current_user.id)
         return {"message": f"Seeded {count} demo email(s)", "count": count}
     finally:
         db.close()
 
 
 # Register API routers
-for r in (emails, replies, follow_ups, analytics, categories, imap, search):
+for r in (
+    analytics, auth, automation, categories, chat, contacts, emails, follow_ups,
+    imap, mail_accounts, notifications, replies, search, sequences, settings_router,
+    snippets, templates, tracking, webhooks,
+):
     app.include_router(r.router)
 
 

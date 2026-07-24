@@ -18,6 +18,7 @@ import {
 } from "recharts";
 import { BarChart3, Clock, CheckCircle, Mail, TrendingUp, Zap } from "lucide-react";
 import { api, CATEGORY_STYLES } from "../api";
+import VelocityDashboard from "../components/VelocityDashboard";
 
 const CATEGORY_COLORS = {
   work: "#6366f1",
@@ -110,8 +111,17 @@ export default function Analytics() {
     fill: CATEGORY_COLORS[name] || CATEGORY_COLORS.other,
   }));
   const urgencyData = Object.entries(data.by_urgency).map(([name, count]) => ({ name, count }));
+  const sentimentData = Object.entries(data.by_sentiment || {}).map(([name, count]) => ({ name, count }));
   const volumeData = data.volume_trend.map((v) => ({ ...v }));
   const respTrendData = data.response_time_trend.map((v) => ({ ...v }));
+
+  const SENTIMENT_COLORS = {
+    positive: "#10b981",
+    neutral: "#94a3b8",
+    negative: "#f97316",
+    angry: "#ef4444",
+    unanalyzed: "#d1d5db",
+  };
 
   return (
     <div className="p-8 max-w-7xl mx-auto animate-fade-in">
@@ -135,6 +145,11 @@ export default function Analytics() {
           <option value={30}>Last 30 days</option>
           <option value={90}>Last 90 days</option>
         </select>
+      </div>
+
+      {/* Velocity Dashboard */}
+      <div className="mb-6">
+        <VelocityDashboard />
       </div>
 
       {/* Stat cards */}
@@ -302,6 +317,63 @@ export default function Analytics() {
               </PieChart>
             </ResponsiveContainer>
           )}
+        </ChartCard>
+      </div>
+
+      {/* Sentiment breakdown */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
+        <ChartCard title="Sentiment Breakdown" subtitle="AI-detected emotional tone of emails">
+          {sentimentData.length === 0 ? (
+            <NoData />
+          ) : (
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={sentimentData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
+                <Tooltip
+                  contentStyle={{
+                    borderRadius: 12,
+                    border: "1px solid #e2e8f0",
+                    boxShadow: "0 4px 16px rgba(0,0,0,0.08)",
+                  }}
+                  cursor={{ fill: "#f8fafc" }}
+                />
+                <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+                  {sentimentData.map((entry, idx) => (
+                    <Cell key={idx} fill={SENTIMENT_COLORS[entry.name] || "#d1d5db"} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </ChartCard>
+
+        <ChartCard title="Status Distribution">
+          <div className="space-y-3 mt-2">
+            {Object.entries(data.by_status || {}).map(([status, count]) => {
+              const pct = data.total_emails > 0 ? ((count / data.total_emails) * 100).toFixed(0) : 0;
+              return (
+                <div key={status}>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs font-medium capitalize text-slate-600">{status}</span>
+                    <span className="text-xs text-slate-400">{count} ({pct}%)</span>
+                  </div>
+                  <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        status === "responded" ? "bg-green-500" :
+                        status === "analyzed" ? "bg-blue-500" :
+                        status === "pending" ? "bg-amber-500" :
+                        "bg-slate-400"
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </ChartCard>
       </div>
     </div>

@@ -1,76 +1,204 @@
-import { NavLink, Outlet } from "react-router-dom";
-import { Inbox as InboxIcon, Clock, BarChart3, Mail, Sparkles } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Routes, Route, NavLink, Navigate } from "react-router-dom";
+import { Search } from "lucide-react";
+import { useAuth } from "./components/AuthContext";
+import ProtectedRoute from "./components/ProtectedRoute";
+import { getToken } from "./api";
+import ThemeToggle from "./components/ThemeToggle";
+import NotificationBell from "./components/NotificationBell";
+import CommandPalette from "./components/CommandPalette";
+import Inbox from "./pages/Inbox";
+import EmailDetail from "./pages/EmailDetail";
+import FollowUps from "./pages/FollowUps";
+import Analytics from "./pages/Analytics";
+import Settings from "./pages/Settings";
+import Templates from "./pages/Templates";
+import Contacts from "./pages/Contacts";
+import Notifications from "./pages/Notifications";
+import AutomationRules from "./pages/AutomationRules";
+import Snippets from "./pages/Snippets";
+import Sequences from "./pages/Sequences";
+import ChatSidebar from "./components/ChatSidebar";
+import VelocityDashboard from "./components/VelocityDashboard";
 
 const navItems = [
-  { to: "/", label: "Inbox", icon: InboxIcon, end: true },
-  { to: "/follow-ups", label: "Follow-ups", icon: Clock },
-  { to: "/analytics", label: "Analytics", icon: BarChart3 },
+  { to: "/", label: "Inbox", icon: "📥", end: true },
+  { to: "/follow-ups", label: "Follow-ups", icon: "⏰" },
+  { to: "/analytics", label: "Analytics", icon: "📊" },
+  { to: "/sequences", label: "Sequences", icon: "🔗" },
+  { to: "/snippets", label: "Snippets", icon: "✂️" },
+  { to: "/contacts", label: "Contacts", icon: "👥" },
+  { to: "/templates", label: "Templates", icon: "📋" },
+  { to: "/automation", label: "Rules", icon: "⚙️" },
+  { to: "/notifications", label: "Activity", icon: "🔔" },
+  { to: "/settings", label: "Settings", icon: "🛠️" },
 ];
 
-export default function App() {
+function Sidebar({ onOpenPalette }) {
+  const { user, logout } = useAuth();
+  const initials = (user?.name || user?.email || "?")[0]?.toUpperCase();
+
   return (
-    <div className="min-h-screen flex bg-slate-50">
-      {/* Sidebar */}
-      <aside className="w-64 glass border-r border-slate-200/70 flex flex-col fixed inset-y-0 left-0 z-20">
-        {/* Logo */}
-        <div className="p-6">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-brand-gradient rounded-xl flex items-center justify-center text-white shadow-glow">
-              <Mail size={20} />
-            </div>
-            <div>
-              <h1 className="font-extrabold text-slate-900 leading-tight text-lg tracking-tight">
-                Mail<span className="text-gradient">Mind</span>
-              </h1>
-              <p className="text-[11px] text-slate-500 font-medium">AI Email Automation</p>
-            </div>
-          </div>
-        </div>
+    <aside className="fixed left-0 top-0 h-screen w-64 glass border-r border-slate-200/50 dark:border-slate-700/50 z-30 flex flex-col">
+      {/* Logo + Command Button */}
+      <div className="p-6 pb-3">
+        <h1 className="text-xl font-extrabold text-gradient">MailMind</h1>
+        <p className="text-xs text-slate-400 dark:text-slate-500">AI Email Automation</p>
+        <button
+          onClick={onOpenPalette}
+          className="mt-3 w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-700/50 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition-all"
+        >
+          <Search size={14} />
+          <span>Quick search…</span>
+          <kbd className="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 text-slate-400">⌘K</kbd>
+        </button>
+      </div>
 
-        {/* Nav */}
-        <nav className="flex-1 px-3 space-y-1">
-          <p className="px-3 pb-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-            Workspace
-          </p>
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) =>
-                `group flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all ${
-                  isActive
-                    ? "bg-brand-gradient text-white shadow-glow"
-                    : "text-slate-600 hover:bg-white hover:text-brand-700"
-                }`
-              }
+      {/* Nav */}
+      <nav className="flex-1 px-3 space-y-1">
+        {navItems.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.end}
+            className={({ isActive }) =>
+              `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
+                isActive
+                  ? "bg-brand-gradient text-white shadow-glow"
+                  : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/50"
+              }`
+            }
+          >
+            <span className="text-base">{item.icon}</span>
+            {item.label}
+          </NavLink>
+        ))}
+      </nav>
+
+      {/* User + Theme + Notifications */}
+      <div className="p-3 border-t border-slate-200/50 dark:border-slate-700/50">
+        <div className="flex items-center justify-between mb-3 px-2">
+          <NotificationBell token={getToken()} />
+          <ThemeToggleWrapper />
+        </div>
+        {user && (
+          <div className="flex items-center gap-3 px-2">
+            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center text-white font-semibold text-sm">
+              {initials}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-200 truncate">{user.name}</p>
+              <p className="text-xs text-slate-400 truncate">{user.email}</p>
+            </div>
+            <button
+              onClick={logout}
+              className="text-xs text-slate-400 hover:text-red-500 transition-colors"
+              title="Sign out"
             >
-              <item.icon size={18} />
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-
-        {/* AI badge footer */}
-        <div className="p-4">
-          <div className="rounded-2xl bg-gradient-to-br from-violet-50 to-fuchsia-50 border border-violet-200/60 p-4">
-            <div className="flex items-center gap-2 mb-1">
-              <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-500 flex items-center justify-center text-white">
-                <Sparkles size={13} />
-              </div>
-              <span className="text-xs font-bold text-violet-700">AI Powered</span>
-            </div>
-            <p className="text-[11px] text-violet-600/80 leading-relaxed">
-              Smart categorization, reply suggestions & natural-language search.
-            </p>
+              ⏻
+            </button>
           </div>
-        </div>
-      </aside>
+        )}
+      </div>
+    </aside>
+  );
+}
 
-      {/* Main content */}
-      <main className="flex-1 overflow-x-hidden ml-64">
-        <Outlet />
+function ThemeToggleWrapper() {
+  const [theme, setTheme] = useState(() => {
+    if (typeof window === "undefined") return "light";
+    return localStorage.getItem("mailmind_theme") || "light";
+  });
+
+  const toggle = (newTheme) => {
+    setTheme(newTheme);
+    localStorage.setItem("mailmind_theme", newTheme);
+    document.documentElement.classList.toggle("dark", newTheme === "dark");
+  };
+
+  return <ThemeToggle theme={theme} onToggle={toggle} />;
+}
+
+export default function App() {
+  const [showPalette, setShowPalette] = useState(false);
+  const [showChat, setShowChat] = useState(false);
+
+  // Apply theme on mount
+  useEffect(() => {
+    const stored = localStorage.getItem("mailmind_theme") || "light";
+    document.documentElement.classList.toggle("dark", stored === "dark");
+  }, []);
+
+  // Global Cmd+K keyboard shortcut
+  useEffect(() => {
+    const handler = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+        e.preventDefault();
+        setShowPalette((p) => !p);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-900 dark:to-slate-800 transition-colors">
+      <Sidebar onOpenPalette={() => setShowPalette(true)} />
+      <main className="ml-0 lg:ml-64 min-h-screen">
+        <Routes>
+          <Route path="/login" element={<Navigate to="/" />} />
+          <Route path="/" element={
+            <ProtectedRoute><Inbox /></ProtectedRoute>
+          } />
+          <Route path="/emails/:id" element={
+            <ProtectedRoute><EmailDetail /></ProtectedRoute>
+          } />
+          <Route path="/follow-ups" element={
+            <ProtectedRoute><FollowUps /></ProtectedRoute>
+          } />
+          <Route path="/analytics" element={
+            <ProtectedRoute><Analytics /></ProtectedRoute>
+          } />
+          <Route path="/contacts" element={
+            <ProtectedRoute><Contacts /></ProtectedRoute>
+          } />
+          <Route path="/templates" element={
+            <ProtectedRoute><Templates /></ProtectedRoute>
+          } />
+          <Route path="/automation" element={
+            <ProtectedRoute><AutomationRules /></ProtectedRoute>
+          } />
+          <Route path="/snippets" element={
+            <ProtectedRoute><Snippets /></ProtectedRoute>
+          } />
+          <Route path="/sequences" element={
+            <ProtectedRoute><Sequences /></ProtectedRoute>
+          } />
+          <Route path="/notifications" element={
+            <ProtectedRoute><Notifications /></ProtectedRoute>
+          } />
+          <Route path="/settings" element={
+            <ProtectedRoute><Settings /></ProtectedRoute>
+          } />
+          <Route path="*" element={<Navigate to="/" />} />
+        </Routes>
       </main>
+      <CommandPalette
+        open={showPalette}
+        onClose={() => setShowPalette(false)}
+      />
+
+      {/* Floating Chat Button */}
+      <button
+        onClick={() => setShowChat(true)}
+        className={`fixed bottom-6 right-6 z-40 w-14 h-14 rounded-full bg-brand-gradient text-white shadow-glow flex items-center justify-center hover:scale-105 transition-all ${showChat ? "hidden" : "flex"}`}
+        title="Ask Inbox AI"
+      >
+        💬
+      </button>
+
+      {/* Chat Sidebar */}
+      <ChatSidebar open={showChat} onClose={() => setShowChat(false)} />
     </div>
   );
 }

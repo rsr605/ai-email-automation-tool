@@ -8,12 +8,14 @@ from sqlalchemy.orm import Session
 
 from app.ai.search_parser import parse_search_query
 from app.database import get_db
+from app.dependencies import get_current_user
+from app.models import User
 from app.schemas import EmailListItem, SearchRequest, SearchResponse
 from app.services import email_service
 
 logger = logging.getLogger("app.routers.search")
 
-router = APIRouter(prefix="/api/emails", tags=["search"])
+router = APIRouter(prefix="/api/emails", tags=["search"], dependencies=[Depends(get_current_user)])
 
 # Curated example queries surfaced to the user.
 EXAMPLE_QUERIES = [
@@ -29,7 +31,11 @@ EXAMPLE_QUERIES = [
 
 
 @router.post("/search", response_model=SearchResponse)
-def search_emails(payload: SearchRequest, db: Session = Depends(get_db)):
+def search_emails(
+    payload: SearchRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     """Natural-language email search.
 
     Parses `query` into structured filters via the AI search parser,
@@ -50,7 +56,7 @@ def search_emails(payload: SearchRequest, db: Session = Depends(get_db)):
 
     try:
         filters = parse_search_query(query)
-        items, total, ai_used = email_service.search_emails(db, filters)
+        items, total, ai_used = email_service.search_emails(db, filters, user_id=current_user.id)
     except HTTPException:
         raise
     except Exception as exc:  # pragma: no cover - defensive
